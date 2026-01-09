@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zuma Cash Log</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100 min-h-screen p-4">
+
+    <div id="login-view" class="max-w-md mx-auto bg-white p-8 rounded shadow-lg mt-10">
+        <h1 class="text-2xl font-bold mb-6 text-center text-gray-800">Zuma Finance Login</h1>
+        <input id="login-user" type="text" placeholder="Username" class="w-full p-3 border rounded mb-3">
+        <input id="login-pass" type="password" placeholder="Password" class="w-full p-3 border rounded mb-6">
+        <button onclick="handleLogin()" class="w-full bg-blue-600 text-white p-3 rounded font-bold hover:bg-blue-700">Login</button>
+        <p id="login-msg" class="text-red-500 text-center mt-4"></p>
+    </div>
+
+    <div id="main-view" class="hidden max-w-6xl mx-auto">
+        
+        <div class="flex justify-between items-center mb-6 bg-white p-4 rounded shadow">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">Petty Cash Ledger</h1>
+                <p class="text-gray-500">Logged in as: <span id="display-user" class="font-bold text-black"></span></p>
+            </div>
+            <button onclick="logout()" class="text-red-500 hover:text-red-700 font-bold">Log Out</button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            
+            <div class="md:col-span-1 bg-white p-6 rounded shadow h-fit">
+                <h2 class="text-xl font-bold mb-4 border-b pb-2">New Entry</h2>
+                
+                <label class="block text-sm font-bold text-gray-700">Shift Date</label>
+                <input id="shift-date" type="date" class="w-full p-2 border rounded mb-3">
+
+                <label class="block text-sm font-bold text-gray-700">Drawer Count ($)</label>
+                <input id="drawer-amt" type="number" step="0.01" class="w-full p-2 border rounded mb-3">
+
+                <label class="block text-sm font-bold text-gray-700">Lockbox Count ($)</label>
+                <input id="lockbox-amt" type="number" step="0.01" class="w-full p-2 border rounded mb-3">
+
+                <div class="bg-gray-50 p-3 rounded mb-4 text-center">
+                    <span class="text-sm text-gray-500">Target Balance: $1,200.00</span>
+                </div>
+
+                <button onclick="submitLog()" class="w-full bg-green-600 text-white p-3 rounded font-bold hover:bg-green-700">Submit Balance</button>
+                
+                <div id="admin-tools" class="hidden mt-8 pt-6 border-t border-gray-200">
+                    <h3 class="font-bold text-purple-700 mb-2">Create New User</h3>
+                    <input id="new-user" type="text" placeholder="Username" class="w-full p-2 border rounded mb-2 text-sm">
+                    <input id="new-pass" type="text" placeholder="Password" class="w-full p-2 border rounded mb-2 text-sm">
+                    <select id="new-role" class="w-full p-2 border rounded mb-2 text-sm">
+                        <option value="staff">Staff</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                    <button onclick="createUser()" class="w-full bg-purple-600 text-white p-2 rounded text-sm hover:bg-purple-700">Create User</button>
+                </div>
+            </div>
+
+            <div class="md:col-span-2 space-y-6">
+                
+                <div class="bg-white p-6 rounded shadow">
+                    <h2 class="text-lg font-bold mb-4">Variance History</h2>
+                    <canvas id="varianceChart" height="100"></canvas>
+                </div>
+
+                <div class="bg-white p-6 rounded shadow overflow-x-auto">
+                    <h2 class="text-lg font-bold mb-4">Ledger</h2>
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-gray-200 text-gray-700 text-sm uppercase">
+                                <th class="p-3 border">Date</th>
+                                <th class="p-3 border">Open Bal</th>
+                                <th class="p-3 border bg-yellow-100">Over/Short</th>
+                                <th class="p-3 border">Lock Box</th>
+                                <th class="p-3 border">Drawer</th>
+                                <th class="p-3 border">User</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body" class="text-sm text-gray-700">
+                            </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = "https://script.google.com/macros/s/AKfycbydSAVhphMErm4VxHF506qiMntwEcy8ux2mz1_ZSMLZzWgHTsV7_xLFIq1frjIluBYAiA/exec"; // <--- PASTE YOUR URL
+        let CURRENT_USER = "";
+
+        // --- AUTH ---
+        async function handleLogin() {
+            const user = document.getElementById("login-user").value;
+            const pass = document.getElementById("login-pass").value;
+            const btn = document.querySelector("#login-view button");
+            
+            btn.innerText = "Verifying...";
+            const res = await fetch(API_URL, {
+                method: "POST",
+                body: JSON.stringify({ action: "login", username: user, password: pass })
+            }).then(r => r.json());
+
+            if (res.status === "success") {
+                CURRENT_USER = user;
+                document.getElementById("login-view").classList.add("hidden");
+                document.getElementById("main-view").classList.remove("hidden");
+                document.getElementById("display-user").innerText = user;
+                
+                if (res.role === "admin") {
+                    document.getElementById("admin-tools").classList.remove("hidden");
+                }
+                
+                // Initialize Date Input to Today
+                document.getElementById("shift-date").valueAsDate = new Date();
+                
+                // Load Data
+                loadDashboard();
+            } else {
+                document.getElementById("login-msg").innerText = "Invalid credentials";
+                btn.innerText = "Login";
+            }
+        }
+
+        // --- DATA LOADING & VISUALS ---
+        async function loadDashboard() {
+            const res = await fetch(API_URL, {
+                method: "POST",
+                body: JSON.stringify({ action: "get_logs" })
+            }).then(r => r.json());
+
+            if (res.logs) {
+                updateTable(res.logs);
+                updateChart(res.logs);
+            }
+        }
+
+        function updateTable(logs) {
+            const tbody = document.getElementById("table-body");
+            tbody.innerHTML = "";
+            
+            // Sort by date descending (newest first)
+            logs.reverse().forEach(log => {
+                // Parse date for display
+                const d = new Date(log.shift_date);
+                const dateStr = d.toLocaleDateString();
+                
+                // Styling logic for Over/Short
+                const variance = parseFloat(log.variance);
+                const varColor = variance < 0 ? "text-red-600 font-bold" : (variance > 0 ? "text-green-600 font-bold" : "text-gray-400");
+                const bgClass = variance !== 0 ? "bg-yellow-50" : "";
+
+                const row = `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="p-3 border">${dateStr}</td>
+                        <td class="p-3 border">$1,200.00</td>
+                        <td class="p-3 border ${bgClass} ${varColor}">$${variance.toFixed(2)}</td>
+                        <td class="p-3 border">$${parseFloat(log.lockbox).toFixed(2)}</td>
+                        <td class="p-3 border">$${parseFloat(log.drawer).toFixed(2)}</td>
+                        <td class="p-3 border font-mono text-xs text-blue-600">${log.user}</td>
+                    </tr>
+                `;
+                tbody.innerHTML += row;
+            });
+        }
+
+        function updateChart(logs) {
+            const ctx = document.getElementById('varianceChart').getContext('2d');
+            
+            // Prepare data: Limit to last 15 entries for readability
+            const recentLogs = logs.slice(-15);
+            
+            const labels = recentLogs.map(l => {
+                const d = new Date(l.shift_date);
+                return `${d.getMonth()+1}/${d.getDate()} (${l.user})`; // Label includes Name
+            });
+            
+            const dataPoints = recentLogs.map(l => l.variance);
+            const backgroundColors = dataPoints.map(v => v < 0 ? 'rgba(239, 68, 68, 0.6)' : 'rgba(34, 197, 94, 0.6)');
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Over / Short ($)',
+                        data: dataPoints,
+                        backgroundColor: backgroundColors,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true }
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return ` $${context.raw} (User: ${recentLogs[context.dataIndex].user})`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- SUBMIT LOGIC ---
+        async function submitLog() {
+            const drawer = parseFloat(document.getElementById("drawer-amt").value) || 0;
+            const lockbox = parseFloat(document.getElementById("lockbox-amt").value) || 0;
+            const variance = (drawer + lockbox) - 1200;
+
+            if(!confirm(`Submit Balance?\n\nDrawer: $${drawer}\nLockbox: $${lockbox}\nOver/Short: $${variance.toFixed(2)}`)) return;
+
+            await fetch(API_URL, {
+                method: "POST",
+                body: JSON.stringify({
+                    action: "submit_log",
+                    username: CURRENT_USER,
+                    shift_date: document.getElementById("shift-date").value,
+                    drawer: drawer,
+                    lockbox: lockbox,
+                    variance: variance
+                })
+            });
+            alert("Entry Saved!");
+            location.reload();
+        }
+
+        // --- CREATE USER LOGIC ---
+        async function createUser() {
+            const u = document.getElementById("new-user").value;
+            const p = document.getElementById("new-pass").value;
+            const r = document.getElementById("new-role").value;
+            
+            await fetch(API_URL, {
+                method: "POST",
+                body: JSON.stringify({ action: "create_user", new_username: u, new_password: p, new_role: r })
+            });
+            alert("User Created!");
+        }
+
+        function logout() {
+            location.reload();
+        }
+    </script>
+</body>
+</html>
